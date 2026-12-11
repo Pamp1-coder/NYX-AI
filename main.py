@@ -1,7 +1,8 @@
 import os
 import json
 import threading
-import requests
+import urllib.request
+import urllib.error
 
 from kivy.app import App
 from kivy.clock import Clock
@@ -341,23 +342,23 @@ class NyxAI(App):
                     "Bearer " + self.api_key
                 )
 
-            payload = {
+            payload = json.dumps({
                 "model": self.model,
                 "messages": list(self.messages),
                 "temperature": 0.7,
                 "stream": False
-            }
+            }).encode("utf-8")
 
-            response = requests.post(
+            req = urllib.request.Request(
                 self.api_url,
+                data=payload,
                 headers=headers,
-                json=payload,
-                timeout=90
+                method="POST"
             )
 
-            response.raise_for_status()
-
-            data = response.json()
+            with urllib.request.urlopen(req, timeout=90) as resp:
+                raw = resp.read().decode("utf-8")
+                data = json.loads(raw)
 
             answer = data["choices"][0][
                 "message"
@@ -376,16 +377,11 @@ class NyxAI(App):
                 self.receive_response(str(answer))
             )
 
-        except requests.exceptions.Timeout:
-            self.report_error("Connection timed out.")
+        except urllib.error.HTTPError as e:
+            self.report_error("HTTP Error: " + str(e))
 
-        except requests.exceptions.ConnectionError:
-            self.report_error("Cannot connect to API server.")
-
-        except requests.exceptions.HTTPError as e:
-            self.report_error(
-                "HTTP Error: " + str(e)
-            )
+        except urllib.error.URLError as e:
+            self.report_error("Cannot connect: " + str(e.reason))
 
         except Exception as e:
             self.report_error(str(e))
