@@ -43,12 +43,36 @@ jobs:
           python -m pip install --upgrade pip setuptools wheel
           python -m pip install "Cython<3" buildozer
 
-      - name: Accept Android SDK licenses
+      - name: Filter preview Android build tools
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          import buildozer
+
+          p = Path(buildozer.__file__).parent / "targets" / "android.py"
+          s = p.read_text()
+
+          pattern = r'(?m)^([ \t]*)build_tools_versions\.append\(parse\(version\)\)$'
+
+          replacement = (
+              r'\1if not any(tag in version.lower() for tag in '
+              r'("rc", "preview", "alpha", "beta")):\n'
+              r'\1    build_tools_versions.append(parse(version))'
+          )
+
+          s, count = re.subn(pattern, replacement, s, count=1)
+
+          if count != 1:
+              raise RuntimeError("Could not patch Buildozer source")
+
+          p.write_text(s)
+          print("Stable Android build tools filter enabled")
+          PY
 
       - name: Build NYX AI APK
-        continue-on-error: true
+        env:
+          APP_ANDROID_ACCEPT_SDK_LICENSE: "1"
         run: |
           set -o pipefail
           buildozer -v android debug 2>&1 | tee build.log
@@ -56,11 +80,12 @@ jobs:
       - name: Show build errors
         if: always()
         run: |
-          echo "========== BUILD ERROR SUMMARY =========="
           if [ -f build.log ]; then
+            echo "========== ERRORS =========="
             grep -n -i -E \
-              "error:|fatal error|exception|traceback|failed|undefined reference" \
+              "error:|exception|traceback|failed|fatal" \
               build.log | tail -n 100 || true
+
             echo "========== LAST 80 LINES =========="
             tail -n 80 build.log
           fi
@@ -81,3 +106,4 @@ jobs:
           name: NYX-AI-APK
           path: bin/*.apk
           if-no-files-found: error
+          retention-days: 7
