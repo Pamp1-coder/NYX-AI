@@ -40,6 +40,22 @@ jobs:
           python -m pip install --upgrade pip
           pip install "Cython<3" buildozer
 
+
+      - name: Exclude preview Android build tools
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import buildozer
+
+          p = Path(buildozer.__file__).parent / "targets" / "android.py"
+          s = p.read_text()
+          old = "build_tools_versions.append(parse(version))"
+          new = '''if not any(tag in version.lower() for tag in ("rc", "preview", "alpha", "beta")):
+                      build_tools_versions.append(parse(version))'''
+          assert old in s, "Buildozer source changed"
+          p.write_text(s.replace(old, new, 1))
+          PY
+
       - name: Build Android APK
         run: |
           buildozer -v android debug
