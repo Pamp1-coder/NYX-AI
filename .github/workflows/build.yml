@@ -17,24 +17,20 @@ jobs:
     timeout-minutes: 120
 
     steps:
-      # 1. Checkout
       - name: Checkout project
         uses: actions/checkout@v4
 
-      # 2. Java
-      - name: Setup Java
+      - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      # 3. Python
-      - name: Setup Python
+      - name: Setup Python 3.11
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
-      # 4. System dependencies
       - name: Install dependencies
         run: |
           sudo apt-get update
@@ -45,22 +41,20 @@ jobs:
             libncursesw5-dev libffi-dev \
             libssl-dev cmake build-essential
 
-      # 5. Install Buildozer
       - name: Install Buildozer
         run: |
           python -m pip install --upgrade pip setuptools wheel
           pip install "Cython<3" buildozer
 
-      # 6. Check project
-      - name: Check project files
+      - name: Check project
         run: |
-          test -f buildozer.spec || {
-            echo "ERROR: buildozer.spec not found"
+          if [ ! -f buildozer.spec ]; then
+            echo "ERROR: buildozer.spec missing"
             exit 1
-          }
+          fi
 
-      # 7. Automatically accept Android SDK licenses
-      - name: Configure Android SDK licenses
+      # Enable automatic SDK license acceptance
+      - name: Configure Android licenses
         run: |
           python - <<'PY'
           from pathlib import Path
@@ -70,61 +64,92 @@ jobs:
           content = p.read_text()
 
           match = re.search(r'(?m)^\[app\]\s*$', content)
-
           if not match:
-              raise SystemExit("ERROR: [app] section not found")
+              raise SystemExit("Missing [app] section")
 
           start = match.end()
-          next_section = re.search(
-              r'(?m)^\[[^\]]+\]\s*$',
-              content[start:]
-          )
-
+          next_section = re.search(r'(?m)^\[[^\]]+\]\s*$', content[start:])
           end = start + next_section.start() if next_section else len(content)
 
           section = content[start:end]
-
           setting = "android.accept_sdk_license = True"
 
-          if re.search(
-              r'(?m)^\s*#?\s*android\.accept_sdk_license\s*=.*$',
-              section
-          ):
-              section = re.sub(
-                  r'(?m)^\s*#?\s*android\.accept_sdk_license\s*=.*$',
-                  setting,
-                  section,
-                  count=1
-              )
+          pattern = r'(?m)^\s*#?\s*android\.accept_sdk_license\s*=.*$'
+
+          if re.search(pattern, section):
+              section = re.sub(pattern, setting, section, count=1)
           else:
               section = section.rstrip() + "\n" + setting + "\n"
 
-          content = content[:start] + section + content[end:]
-          p.write_text(content)
-
-          print("Android SDK license auto-accept enabled.")
+          p.write_text(content[:start] + section + content[end:])
+          print("SDK license configuration enabled")
           PY
 
-      # 8. Build APK
+      # Exclude prerelease Build Tools versions
+      - name: Exclude Android preview Build Tools
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import buildozer
+
+          p = Path(buildozer.__file__).parent / "targets" / "android.py"
+
+          if not p.exists():
+              raise SystemExit("Buildozer android.py not found")
+
+          lines = p.read_text().splitlines()
+
+          target = "build_tools_versions.append(parse(version))"
+          matches = [
+              i for i, line in enumerate(lines)
+              if line.strip() == target
+          ]
+
+          if len(matches) != 1:
+              raise SystemExit(
+                  f"Expected exactly one Build Tools selection line; found {len(matches)}"
+              )
+
+          i = matches[0]
+          indent = lines[i][:len(lines[i]) - len(lines[i].lstrip())]
+
+          lines[i:i+1] = [
+              indent + "parsed_version = parse(version)",
+              indent + "if not parsed_version.is_prerelease:",
+              indent + "    build_tools_versions.append(parsed_version)"
+          ]
+
+          source = "\n".join(lines) + "\n"
+
+          # Validate Python syntax before building
+          compile(source, str(p), "exec")
+          p.write_text(source)
+
+          print("SUCCESS: Preview Build Tools are excluded")
+          print("SUCCESS: Buildozer Python syntax validated")
+          PY
+
+      # Build APK
       - name: Build NYX AI APK
         run: |
-          buildozer android debug
+          buildozer -v android debug
 
-      # 9. Verify APK
+      # Verify APK
       - name: Verify APK
         run: |
-          echo "Checking APK..."
+          echo "Checking generated APK..."
 
-          if ! find bin -type f -name "*.apk" | grep -q .; then
-            echo "ERROR: APK was not generated"
-            find . -name "*.apk"
+          APK=$(find bin -type f -name "*.apk" | head -n 1)
+
+          if [ -z "$APK" ]; then
+            echo "ERROR: APK not generated"
             exit 1
           fi
 
-          echo "APK generated successfully!"
-          find bin -type f -name "*.apk"
+          echo "SUCCESS: $APK"
+          ls -lh "$APK"
 
-      # 10. Upload APK
+      # Upload APK
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
