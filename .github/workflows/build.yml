@@ -58,9 +58,12 @@ jobs:
           p.write_text(s.replace(old, new, 1))
           PY
 
-      - name: Build Android APK
+      
+      - name: Accept Android SDK Licenses
         run: |
-          buildozer -v android debug
+          yes | sdkmanager --licenses
+          sdkmanager "build-tools;37.0.0" "platform-tools"
+
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
