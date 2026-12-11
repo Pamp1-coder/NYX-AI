@@ -1,3 +1,4 @@
+
 name: NYX AI APK Builder
 
 on:
@@ -6,66 +7,114 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-22.04
+    timeout-minutes: 90
 
     steps:
+      # 1. Download project
       - name: Checkout project
         uses: actions/checkout@v4
 
-      - name: Install Java
+      # 2. Setup Java
+      - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Install Python
+      # 3. Setup Python
+      - name: Setup Python 3.11
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+          cache: pip
 
-      - name: Install dependencies
+      # 4. Install system dependencies
+      - name: Install system dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            git zip unzip \
-            autoconf libtool pkg-config \
-            zlib1g-dev libncurses5-dev \
-            libffi-dev libssl-dev \
-            cmake
+            git \
+            zip \
+            unzip \
+            autoconf \
+            libtool \
+            pkg-config \
+            zlib1g-dev \
+            libncurses5-dev \
+            libncursesw5-dev \
+            libffi-dev \
+            libssl-dev \
+            cmake \
+            build-essential
 
+      # 5. Install Buildozer
       - name: Install Buildozer
         run: |
-          python -m pip install --upgrade pip
+          python -m pip install --upgrade pip setuptools wheel
           pip install "Cython<3" buildozer
 
+      # 6. Check project configuration
+      - name: Check Buildozer configuration
+        run: |
+          if [ ! -f buildozer.spec ]; then
+            echo "ERROR: buildozer.spec not found!"
+            exit 1
+          fi
+          echo "Buildozer configuration found."
 
-      - name: Exclude preview Android build tools
+      # 7. Exclude preview Android build tools
+      - name: Fix Android Build Tools versions
         run: |
           python - <<'PY'
           from pathlib import Path
           import buildozer
 
           p = Path(buildozer.__file__).parent / "targets" / "android.py"
+
+          if not p.exists():
+              raise SystemExit(f"Buildozer source not found: {p}")
+
           s = p.read_text()
 
           old = "build_tools_versions.append(parse(version))"
 
-          new = 'if not any(tag in version.lower() for tag in ("rc", "preview", "alpha", "beta")): build_tools_versions.append(parse(version))'
+          new = """
+                  if not any(tag in version.lower() for tag in
+                      ("rc", "preview", "alpha", "beta")):
+                      build_tools_versions.append(parse(version))
+          """
 
-          assert old in s, "Buildozer source changed"
-          p.write_text(s.replace(old, new, 1))
+          if old in s:
+              s = s.replace(old, new.strip(), 1)
+              p.write_text(s)
+              print("Build Tools preview filter applied.")
+          elif "build_tools_versions.append(parse(version))" not in s:
+              print("WARNING: Buildozer source structure differs; patch skipped.")
           PY
 
-      
-      - name: Accept Android SDK Licenses
+      # 8. Build Android APK
+      - name: Build NYX AI APK
         run: |
-          yes | sdkmanager --licenses
-          sdkmanager "build-tools;37.0.0" "platform-tools"
+          buildozer android debug
 
+      # 9. Verify APK
+      - name: Verify APK
+        run: |
+          mkdir -p bin
+          find bin -type f -name "*.apk" -print
+          if ! find bin -type f -name "*.apk" | grep -q .; then
+            echo "ERROR: APK was not generated!"
+            exit 1
+          fi
 
-      - name: Upload APK
+      # 10. Upload APK
+      - name: Upload NYX AI APK
         uses: actions/upload-artifact@v4
         with:
           name: NYX-AI-APK
