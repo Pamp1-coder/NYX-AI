@@ -68,7 +68,7 @@ jobs:
       - name: Install Buildozer
         run: |
           python -m pip install --upgrade pip setuptools wheel
-          python -m pip install "Cython<3" buildozer
+          python -m pip install "Cython==0.29.36" buildozer
 
       - name: Filter preview Android build tools
         run: |
@@ -96,6 +96,11 @@ jobs:
           p.write_text(s)
           print("Stable Android build tools filter enabled")
           PY
+
+      - name: Clean previous builds
+        run: |
+          buildozer android clean || true
+          rm -rf .buildozer
 
       - name: Build NYX AI APK
         env:
