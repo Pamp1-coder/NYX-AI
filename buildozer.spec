@@ -8,7 +8,8 @@ source.include_exts = py,json,png,jpg,jpeg,kv
 
 version = 1.0
 
-requirements = requirements = python3,kivy==2.3.0,urllib3,chardet,idna,certifi,android,cython==0.29.36
+requirements = python3,kivy==2.3.0,urllib3,chardet,idna,certifi,android,cython==0.29.36
+android.minapi = 24
 
 orientation = portrait
 fullscreen = 0
