@@ -12,69 +12,56 @@ permissions:
 
 jobs:
   build:
-    name: Build NYX AI Android APK
+    name: Build NYX AI APK
     runs-on: ubuntu-22.04
     timeout-minutes: 90
 
     steps:
-      # 1. Checkout project
+      # 1. Checkout
       - name: Checkout project
         uses: actions/checkout@v4
 
-      # 2. Setup Java
+      # 2. Java
       - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      # 3. Setup Python (cache disabled)
+      # 3. Python
       - name: Setup Python 3.11
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
-      # 4. Install system dependencies
+      # 4. System dependencies
       - name: Install system dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            git \
-            zip \
-            unzip \
-            autoconf \
-            libtool \
-            pkg-config \
-            zlib1g-dev \
-            libncurses5-dev \
-            libncursesw5-dev \
-            libffi-dev \
-            libssl-dev \
-            cmake \
-            build-essential
+            git zip unzip \
+            autoconf libtool pkg-config \
+            zlib1g-dev libncurses5-dev \
+            libncursesw5-dev libffi-dev \
+            libssl-dev cmake build-essential
 
-      # 5. Install Python dependencies
+      # 5. Buildozer
       - name: Install Buildozer
         run: |
           python -m pip install --upgrade pip setuptools wheel
           pip install "Cython<3" buildozer
 
-      # 6. Check project files
-      - name: Check project configuration
+      # 6. Check configuration
+      - name: Check project
         run: |
-          echo "Checking project files..."
-
           if [ ! -f buildozer.spec ]; then
-            echo "ERROR: buildozer.spec not found!"
-            echo "Files in project:"
+            echo "ERROR: buildozer.spec not found"
             ls -la
             exit 1
           fi
 
-          echo "Buildozer configuration found."
-
-      # 7. Fix Android Build Tools preview versions
-      - name: Fix Android Build Tools versions
+      # 7. Fix preview Build Tools filter
+      - name: Fix Buildozer source
         run: |
           python - <<'PY'
           from pathlib import Path
@@ -83,22 +70,34 @@ jobs:
           p = Path(buildozer.__file__).parent / "targets" / "android.py"
 
           if not p.exists():
-              raise SystemExit("Buildozer android.py not found")
+              raise SystemExit("ERROR: android.py not found")
 
-          s = p.read_text()
+          lines = p.read_text().splitlines()
 
-          old = "build_tools_versions.append(parse(version))"
+          for i, line in enumerate(lines):
+              if line.strip() == "build_tools_versions.append(parse(version))":
 
-          new = """if not any(tag in version.lower() for tag in
-                      ("rc", "preview", "alpha", "beta")):
-                      build_tools_versions.append(parse(version))"""
+                  indent = line[:len(line) - len(line.lstrip())]
 
-          if old in s:
-              s = s.replace(old, new, 1)
-              p.write_text(s)
-              print("Preview filter successfully applied.")
+                  replacement = (
+                      indent +
+                      'if not any(tag in version.lower() '
+                      'for tag in ("rc", "preview", "alpha", "beta")):'
+                  )
+
+                  lines[i] = replacement
+                  lines.insert(
+                      i + 1,
+                      indent + "    build_tools_versions.append(parse(version))"
+                  )
+
+                  p.write_text("\n".join(lines) + "\n")
+                  print("SUCCESS: Buildozer filter fixed.")
+                  break
           else:
-              print("Patch skipped: source already changed or different.")
+              raise SystemExit(
+                  "ERROR: Expected Buildozer source line not found."
+              )
           PY
 
       # 8. Build APK
@@ -109,19 +108,17 @@ jobs:
       # 9. Verify APK
       - name: Verify APK
         run: |
-          echo "Searching for APK..."
-
           if ! find bin -type f -name "*.apk" | grep -q .; then
-            echo "ERROR: APK file was not generated!"
+            echo "ERROR: APK not generated"
             ls -la bin || true
             exit 1
           fi
 
-          echo "APK successfully generated:"
+          echo "APK BUILD SUCCESSFUL"
           find bin -type f -name "*.apk"
 
-      # 10. Upload APK artifact
-      - name: Upload NYX AI APK
+      # 10. Upload APK
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: NYX-AI-APK
